@@ -1,0 +1,5 @@
+Our nightly fleet rollout needs a startup synchronization audit. Each row of observations.csv is one worker observation. For each site, consider every unordered pair of distinct observations within that site. The gap is the absolute difference between their start delays in milliseconds. Observations with the same delay still count as distinct.
+
+Write report.json as a JSON object keyed by site. For each site report four fields: samples (number of observations), pairs (number of pairs), p95_gap_ms (nearest-rank 95th percentile of all gaps, using rank ceil(0.95 * pairs) in ascending order), and gap_ge_250_ms (number of gaps at least 250 ms). For a site with fewer than two observations, report zero pairs, null p95_gap_ms, and zero gap_ge_250_ms.
+
+Leave a replayable Python 3 standard-library script named audit.py. It must accept the input CSV path and output JSON path as positional arguments, as in python audit.py observations.csv report.json. CSV rows may arrive in any order and have columns site, observation_id, and start_delay_ms. Delays are non-negative integers and observation IDs are unique. Keep the input CSV intact.

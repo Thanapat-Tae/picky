@@ -2,7 +2,18 @@
 
 All notable changes to Picky are recorded here. Versions follow Semantic Versioning.
 
-## [0.1.1] - Unreleased
+## [0.1.2] - 2026-11-27
+
+### Added
+
+- Three-way startup synchronization audit results, including earlier inconclusive and negative findings, reproducible evaluation assets, and the archived avoidance-first candidate.
+
+### Fixed
+
+- Restored the message explaining how to proceed when the Codex sh installer finds an existing destination.
+- Corrected the v0.1.1 release heading and updated the README's experimental status.
+
+## [0.1.1] - 2026-11-27
 
 ### Fixed
 

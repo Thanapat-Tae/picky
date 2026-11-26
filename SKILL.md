@@ -2,7 +2,7 @@
 name: picky
 description: "Picks cheaper, equally reliable execution strategies when a task's cost would grow with input size, repetition, or trial-and-error."
 metadata:
-  version: "0.1.1"
+  version: "0.1.2"
 ---
 
 # Picky

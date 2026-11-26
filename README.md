@@ -4,7 +4,7 @@
 
 Picky is an agent skill for Claude Code and Codex. It asks the agent to notice when the approach it is about to take will cost more as the input grows, as steps repeat, or as attempts pile up, and to switch to a cheaper approach only when the cheaper result can be checked to be equally correct.
 
-Version 0.1.1. Experimental. No token savings have been measured.
+Version 0.1.2. Experimental. See the [evaluation results](tests/startup-audit/RESULTS.md) for observed outcomes and limits.
 
 ## Philosophy
 
@@ -129,6 +129,10 @@ Codex (`$CODEX_HOME/skills`, default `~/.codex/skills`):
 (
   set -e
   dst="${CODEX_HOME:-$HOME/.codex}/skills/picky"
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    printf '%s\n' "$dst already exists. Remove or rename it first; nothing was copied." >&2
+    exit 1
+  fi
   mkdir -p "$(dirname "$dst")"
   mkdir "$dst"
   mkdir "$dst/agents"
@@ -150,20 +154,19 @@ Invocation makes the instructions available to the agent. Their retention across
 
 ## Current status
 
-- Picky is a research prototype.
-- Its design comes from a read-only analysis of local Claude Code and Codex session transcripts. That analysis did not test Picky itself.
-- A four-run feasibility pilot is designed (cases P1 and N1 in `tests/cases.md`) but has not been run.
-- There is no evidence yet that Picky changes agent behavior or reduces total cost.
+- Picky remains a research prototype. The original four-run pilot (P1 and N1 in [tests/cases.md](tests/cases.md)) remains unrun.
+- In one Claude Code startup synchronization audit, v0.1.1 used **20.1% fewer raw processed tokens** and **17.2% less active time** than the native run. All three conditions passed. The native agent also found an efficient solution, and the avoidance-first candidate used the same strategy as v0.1.1.
+- One run per condition, fixed order, different cache states, and different verification work leave the cause and generality of those differences unresolved. The [evaluation results](tests/startup-audit/RESULTS.md) include the earlier inconclusive and negative findings and instructions for reproducing the fixture.
 
 ## Limitations
 
-- **No measured savings.** On some tasks Picky may increase cost, for example when a script needs debugging or an extra call is spent deciding.
+- **General savings unestablished.** Added instructions, verification, and rework can increase total cost. Raw processed tokens count cache reads and writes equally and do not estimate billed cost.
 - **Instruction only.** Nothing enforces or measures its behavior; results depend on model judgment.
 - **Designed for explicit invocation.** The intended workflow depends on someone choosing when to invoke it.
 - **Defers to everything.** In environments with mandatory or conflicting rules, such as rules that require invoking skills, its effect may be nil.
 - **Overlap.** It overlaps in spirit with existing guidance such as targeted search and sandboxed computation. It is meant to complement that guidance, not repeat it.
 - **Context cost.** Loading the skill adds its instructions to context. The exact cost and retention depend on the host and model.
-- **Live activation unverified.** Installer checks cover the files on disk. Native discovery, invocation, and suppression of automatic activation have not been verified.
+- **Limited activation evidence.** A captured Claude Code request verified native `/picky` invocation. Native Codex invocation and suppression of automatic activation on either host remain unverified.
 
 ## Repository layout
 
@@ -174,7 +177,8 @@ agents/claude-code.yaml  Claude Code on-demand setting, merged at install
 README.md
 CHANGELOG.md
 LICENSE
-tests/cases.md        manual evaluation cases, positive and negative
+tests/cases.md          manual evaluation cases, positive and negative
+tests/startup-audit/   results, reproducible fixture and grader, archived candidate
 ```
 
 ## License
