@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to Picky are recorded here. Versions follow Semantic Versioning.
+
+## [0.1.0] - 2026-11-27
+
+### Added
+
+- `SKILL.md`: conditional strategy substitution. Switch to a cheaper approach only when its result can be checked to be equally correct; keep the direct approach for small work, hard-to-verify substitutes, or when the full content is needed; retries after transient failures allowed; silent decision with no planning steps; defers to other instructions and skill rules.
+- On-demand activation through platform metadata in `agents/`: `openai.yaml` with `allow_implicit_invocation: false` for Codex, and `claude-code.yaml` with `disable-model-invocation: true` for Claude Code, merged into the installed `SKILL.md` frontmatter. `SKILL.md` keeps only standard Agent Skills frontmatter.
+- README with philosophy, compatibility, installation, usage, status, and limitations.
+- `tests/cases.md`: manual evaluation cases, including negative cases where Picky should not change the approach.
+- MIT license.
+
+### Not included
+
+- Measured token savings: none claimed.
+- Hooks, scripts, telemetry, dependencies, or configuration changes.

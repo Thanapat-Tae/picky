@@ -1,0 +1,2 @@
+# Claude Code only. Merged into the installed SKILL.md frontmatter (see README, Install).
+disable-model-invocation: true
