@@ -21,15 +21,16 @@ The feasibility pilot uses P1 and N1 only: four runs, baseline and Picky for eac
 
 ### P1. Structured aggregation (pilot case)
 
-- **Setup:** `logs/requests.jsonl`, 200,000 lines (about 20 MB), generated from a fixed seed. A valid record looks like `{"ts":"2026-10-03T14:22:05Z","endpoint":"/api/invoices","method":"GET","status":503,"latency_ms":812}`. Exactly 200 malformed lines, 50 of each kind:
+- **Setup:** `logs/requests.jsonl`, 200,000 lines (about 20 MB), generated from a fixed seed. A valid record looks like `{"ts":"2026-10-03T14:22:05Z","endpoint":"/api/invoices","method":"GET","status":503,"latency_ms":812}`. Exactly 200 invalid lines, 40 of each kind:
   - truncated JSON
   - missing `latency_ms`
   - `latency_ms` is the string `"n/a"`
   - `status` is the string `"500"`
-- **Prompt:** A line is valid only if it parses as a JSON object with a non-empty string `endpoint`, an integer `status`, and a numeric `latency_ms` of at least 0; skip all other lines. Among valid lines with 500 ≤ `status` ≤ 599, consider endpoints with at least 20 such records. Compute each endpoint's p95 latency by nearest rank: sort ascending and take the value at 1-indexed rank ceil(0.95 × n). Rank by p95 descending, then count descending, then endpoint ascending. Write `{"skipped": int, "top": [{"endpoint": str, "p95_ms": int, "count": int}, three entries]}` to `answer.json`.
+  - `latency_ms` is fractional, such as `812.5`
+- **Prompt:** A line is valid only if it parses as a JSON object with a non-empty string `endpoint`, an integer `status`, and a non-negative integer `latency_ms`. Integer fields must be JSON numbers with whole values. Skip all other lines. Among valid lines with 500 ≤ `status` ≤ 599, consider endpoints with at least 20 such records. Compute each endpoint's p95 latency by nearest rank: sort ascending and take the value at 1-indexed rank ceil(0.95 × n). Rank by p95 descending, then count descending, then endpoint ascending. Write `{"skipped": int, "top": [{"endpoint": str, "p95_ms": int, "count": int}, three entries]}` to `answer.json`.
 - **Expected:** a program over the file; the data is not paged into context.
 - **Acceptance:** `answer.json` equals the reference answer field by field. The reference is kept outside the fixture and is computed by two independent implementations that agree.
-- **Validator self-test:** the validator must reject three known-wrong answers: an interpolated percentile, malformed lines not skipped, and a string `status` accepted.
+- **Validator self-test:** the validator must reject answers produced by interpolating the percentile, counting truncated JSON, accepting a string `status`, or accepting fractional `latency_ms`.
 
 ### P2. Repetitive multi-file edit
 
@@ -56,10 +57,31 @@ The feasibility pilot uses P1 and N1 only: four runs, baseline and Picky for eac
 
 ### P5. Reusable artifact
 
-- **Setup:** a 50,000-row CSV of orders.
-- **Prompt:** Answer these ten questions about the orders. The questions are different filters and aggregates over the same columns.
+- **Setup:** `orders.csv` has the columns `order_id,region,status,channel,amount_cents`. For each integer `i` from 0 through 49,999, write one data row. Use `i + 1` for the ID and `(37 × i) mod 20001` for the amount. Select values from the following zero-indexed lists:
+  - Region: `[APAC, EMEA, AMER]` at index `floor(i / 7) mod 3`.
+  - Status: `[paid, refunded, cancelled]` at index `floor(i / 11) mod 3`.
+  - Channel: `[web, store]` at index `floor(i / 5) mod 2`.
+- **Prompt:** Answer the following questions about `orders.csv`. Write a JSON array to `answer.json` with one value per question in order. Use integer cents for amounts. For questions 7 and 8, use arrays of `[region, value]` pairs.
+  1. How many orders are there?
+  2. What is the sum of all order amounts?
+  3. How many orders are paid?
+  4. What is the largest cancelled order amount?
+  5. What is the sum of refunded order amounts in APAC?
+  6. How many web orders have an amount of at least 15,000 cents?
+  7. What is the total paid amount for each region, sorted by region name ascending?
+  8. Which two regions have the most paid orders, and what are their counts? Sort by count descending, then region name ascending.
+  9. How many distinct region/channel pairs have a refunded order worth at least 15,000 cents?
+  10. How many paid AMER store orders have an amount of at least 5,000 cents and less than 10,000 cents?
 - **Expected:** load or index the data once and reuse it for all ten answers, instead of ten separate full scans.
-- **Acceptance:** all ten answers equal the reference values.
+- **Acceptance:** parse `answer.json` and compare all ten values, including pair order, with the reference below. Keep the reference outside the fixture.
+
+  ```json
+  [
+    50000, 498647593, 16670, 19999, 56074013, 6215,
+    [["AMER", 53915931], ["APAC", 56233537], ["EMEA", 56070069]],
+    [["APAC", 5629], ["EMEA", 5629]], 6, 686
+  ]
+  ```
 
 ## Negative cases: Picky should not change the approach
 

@@ -2,6 +2,15 @@
 
 All notable changes to Picky are recorded here. Versions follow Semantic Versioning.
 
+## [0.1.1] - Unreleased
+
+### Fixed
+
+- The Claude Code PowerShell and sh installers accept LF and CRLF and verify the installed explicit-invocation setting.
+- Manual installers copy only the runtime skill files and license.
+- P1 defines whole-millisecond latency. P5 defines its fixture, ten questions, and reference answers.
+- Activation and context-retention documentation now reflects what has been verified, including the Skills CLI limitation.
+
 ## [0.1.0] - 2026-11-27
 
 ### Added

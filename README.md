@@ -4,7 +4,7 @@
 
 Picky is an agent skill for Claude Code and Codex. It asks the agent to notice when the approach it is about to take will cost more as the input grows, as steps repeat, or as attempts pile up, and to switch to a cheaper approach only when the cheaper result can be checked to be equally correct.
 
-Version 0.1.0. Experimental. No token savings have been measured.
+Version 0.1.1. Experimental. No token savings have been measured.
 
 ## Philosophy
 
@@ -32,44 +32,82 @@ Picky is conditional, not a rule list. It keeps the direct approach when the wor
 | | Claude Code | Codex |
 |---|---|---|
 | Format | Agent Skills `SKILL.md` | Agent Skills `SKILL.md` |
-| On-demand activation | `disable-model-invocation: true` from `agents/claude-code.yaml`, merged into the installed `SKILL.md` | `policy.allow_implicit_invocation: false` in `agents/openai.yaml` |
+| Explicit-invocation setting | `disable-model-invocation: true` from `agents/claude-code.yaml`, merged into the installed `SKILL.md` | `policy.allow_implicit_invocation: false` in `agents/openai.yaml` |
 | Invoke | `/picky` | mention `$picky` in your prompt |
 
 Picky has no hooks, scripts, dependencies, telemetry, or configuration changes.
 
-`SKILL.md` holds the single canonical instruction body and only standard Agent Skills frontmatter (`name`, `description`, `metadata`). Platform-specific settings live in `agents/`. Codex reads `agents/openai.yaml` directly. Claude Code has no equivalent sidecar file, so the Claude install command below merges the one line in `agents/claude-code.yaml` into the installed copy's frontmatter. A plain copy also works in Claude Code, but then the skill may be invoked automatically when its description matches.
+`SKILL.md` holds the single canonical instruction body and only standard Agent Skills frontmatter (`name`, `description`, `metadata`). Platform-specific settings live in `agents/`. The Codex installers place `agents/openai.yaml` alongside the skill. The Claude Code installers merge the setting from `agents/claude-code.yaml` into the installed copy's frontmatter. A plain copy omits that Claude Code setting and may be eligible for automatic invocation.
 
 ## Install
 
-Codex uses `SKILL.md` and `agents/openai.yaml`. Claude Code uses `SKILL.md` with the line from `agents/claude-code.yaml` merged in. The commands copy the whole folder, including this README, the changelog, and the test cases; agents do not load those unless asked.
+The commands install the skill and its license. The Codex commands also install `agents/openai.yaml`. The Claude Code commands merge the setting from `agents/claude-code.yaml` into the installed `SKILL.md`.
 
-Run the commands from the folder that contains `picky`. Each command creates the destination folder itself and copies the contents of `picky` into it, so a nested `picky/picky` folder cannot appear. If the destination already exists, the command stops and copies nothing. To update an existing installation, remove or rename it first, then run the command again.
+Use the manual installers for explicit invocation on both platforms. The Skills CLI (tested with `skills@1.9.0`) preserves the Codex sidecar but leaves the Claude Code setting unmerged in the shared skill, so its one-command install does not provide the intended setup.
 
-Claude Code (personal skills; for a single project, set the destination to `<project>/.claude/skills/picky`). The command copies the folder, then merges the Claude-only line into the copy's frontmatter:
+Run the commands from the folder that contains `picky`. If the destination already exists, the command stops before changing it. To update an existing installation, remove or rename it first, then run the command again.
+
+Claude Code (personal skills). For a single project, set the destination to `<project>/.claude/skills/picky`.
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
   $dst = "$HOME\.claude\skills\picky"
   if (Test-Path -LiteralPath $dst) { throw "$dst already exists. Remove or rename it first; nothing was copied." }
+  $policy = Get-Content -LiteralPath .\picky\agents\claude-code.yaml |
+    Where-Object { $_ -ceq 'disable-model-invocation: true' }
+  $skill = [IO.File]::ReadAllText((Resolve-Path -LiteralPath .\picky\SKILL.md).Path).Replace("`r`n", "`n")
+  $pattern = '(?s)\A---\n(?<header>.*?)(?<closing>\n---)(?=\n|\z)'
+  $frontmatter = [regex]::Match($skill, $pattern)
+  if (@($policy).Count -ne 1 -or !$frontmatter.Success -or
+      $frontmatter.Groups['header'].Value -cmatch '(?m)^disable-model-invocation\s*:') {
+    throw 'Could not set disable-model-invocation in the Claude Code skill frontmatter.'
+  }
+  $installed = $skill.Insert($frontmatter.Groups['closing'].Index, "`n$policy")
   New-Item -ItemType Directory -Path $dst | Out-Null
-  Copy-Item -Path .\picky\* -Destination $dst -Recurse
-  $extra = (Get-Content .\picky\agents\claude-code.yaml | Where-Object { $_.Trim() -and $_ -notmatch '^\s*#' }) -join "`n"
-  $skill = [IO.File]::ReadAllText((Resolve-Path .\picky\SKILL.md))
-  [IO.File]::WriteAllText("$dst\SKILL.md", ($skill -replace '(?s)^(---\n.*?)(\n---\n)', "`$1`n$extra`$2"))
+  Copy-Item -LiteralPath .\picky\LICENSE -Destination $dst
+  [IO.File]::WriteAllText("$dst\SKILL.md", $installed)
+  $header = [regex]::Match([IO.File]::ReadAllText("$dst\SKILL.md"), $pattern).Groups['header'].Value
+  if ($header -cnotmatch '(?m)^disable-model-invocation: true$') {
+    throw 'The installed Claude Code skill is missing disable-model-invocation: true.'
+  }
 }
 ```
 
 ```sh
-dst="$HOME/.claude/skills/picky"
-mkdir -p "$(dirname "$dst")"
-if mkdir "$dst"; then
-  cp -R picky/. "$dst"/ &&
-  awk 'NR==FNR { if ($0 !~ /^#/ && NF) x = x $0 "\n"; next } /^---$/ && ++n == 2 { printf "%s", x } { print }' \
-    picky/agents/claude-code.yaml picky/SKILL.md > "$dst/SKILL.md"
-else
-  echo "Could not create $dst (it may already exist). Remove or rename it first; nothing was copied." >&2
-fi
+(
+  set -e
+  dst="$HOME/.claude/skills/picky"
+  installed=$(awk '
+    { sub(/\r$/, "") }
+    NR == FNR { if ($0 == "disable-model-invocation: true") policy = $0; next }
+    FNR == 1 && $0 != "---" { exit 1 }
+    !closed && /^disable-model-invocation[[:space:]]*:/ { exit 1 }
+    FNR > 1 && !closed && $0 == "---" {
+      if (!policy) exit 1
+      print policy
+      closed = 1
+    }
+    { print }
+    END { if (!closed) exit 1 }
+  ' picky/agents/claude-code.yaml picky/SKILL.md) || {
+    printf '%s\n' 'Could not set disable-model-invocation in the Claude Code skill frontmatter.' >&2
+    exit 1
+  }
+  mkdir -p "$(dirname "$dst")"
+  mkdir "$dst"
+  cp picky/LICENSE "$dst"/
+  printf '%s\n' "$installed" > "$dst/SKILL.md"
+  awk '
+    NR == 1 && $0 != "---" { exit 1 }
+    NR > 1 && $0 == "---" { closed = 1; exit }
+    $0 == "disable-model-invocation: true" { count++ }
+    END { if (!closed || count != 1) exit 1 }
+  ' "$dst/SKILL.md" || {
+    printf '%s\n' 'The installed Claude Code skill is missing disable-model-invocation: true.' >&2
+    exit 1
+  }
+)
 ```
 
 Codex (`$CODEX_HOME/skills`, default `~/.codex/skills`):
@@ -81,34 +119,38 @@ Codex (`$CODEX_HOME/skills`, default `~/.codex/skills`):
   $dst = "$codexHome\skills\picky"
   if (Test-Path -LiteralPath $dst) { throw "$dst already exists. Remove or rename it first; nothing was copied." }
   New-Item -ItemType Directory -Path $dst | Out-Null
-  Copy-Item -Path .\picky\* -Destination $dst -Recurse
+  New-Item -ItemType Directory -Path "$dst\agents" | Out-Null
+  Copy-Item -LiteralPath .\picky\agents\openai.yaml -Destination "$dst\agents"
+  Copy-Item -LiteralPath .\picky\LICENSE,.\picky\SKILL.md -Destination $dst
 }
 ```
 
 ```sh
-dst="${CODEX_HOME:-$HOME/.codex}/skills/picky"
-mkdir -p "$(dirname "$dst")"
-if mkdir "$dst"; then
-  cp -R picky/. "$dst"/
-else
-  echo "Could not create $dst (it may already exist). Remove or rename it first; nothing was copied." >&2
-fi
+(
+  set -e
+  dst="${CODEX_HOME:-$HOME/.codex}/skills/picky"
+  mkdir -p "$(dirname "$dst")"
+  mkdir "$dst"
+  mkdir "$dst/agents"
+  cp picky/agents/openai.yaml "$dst/agents"/
+  cp picky/LICENSE picky/SKILL.md "$dst"/
+)
 ```
 
 Restart the agent session after installing so the skill list is reloaded.
 
 ## Usage
 
-Picky never activates on its own in v0.1.0. Invoke it at the start of a task where cost could scale with data size, repetition, or iteration:
+The manual installers configure Picky for explicit invocation. This is the intended behavior. Automatic activation has not been tested in live Claude Code or Codex sessions. Invoke Picky at the start of a task where cost could scale with data size, repetition, or iteration:
 
 - Claude Code: run `/picky`, then give the task.
 - Codex: include `$picky` in the prompt, for example `Use $picky to summarize error rates in logs/requests.jsonl.`
 
-Once invoked, its instructions stay in context for the rest of the session.
+Invocation makes the instructions available to the agent. Their retention across context compaction or session changes depends on the host.
 
 ## Current status
 
-- v0.1.0 is a research prototype.
+- Picky is a research prototype.
 - Its design comes from a read-only analysis of local Claude Code and Codex session transcripts. That analysis did not test Picky itself.
 - A four-run feasibility pilot is designed (cases P1 and N1 in `tests/cases.md`) but has not been run.
 - There is no evidence yet that Picky changes agent behavior or reduces total cost.
@@ -117,11 +159,11 @@ Once invoked, its instructions stay in context for the rest of the session.
 
 - **No measured savings.** On some tasks Picky may increase cost, for example when a script needs debugging or an extra call is spent deciding.
 - **Instruction only.** Nothing enforces or measures its behavior; results depend on model judgment.
-- **On-demand only.** It helps only when someone remembers to invoke it.
+- **Designed for explicit invocation.** The intended workflow depends on someone choosing when to invoke it.
 - **Defers to everything.** In environments with mandatory or conflicting rules, such as rules that require invoking skills, its effect may be nil.
 - **Overlap.** It overlaps in spirit with existing guidance such as targeted search and sandboxed computation. It is meant to complement that guidance, not repeat it.
-- **Context cost.** When invoked, the skill text (about 175 tokens of instructions, estimated) stays in context for the rest of the session.
-- **Untested platforms.** It has not been run on either platform.
+- **Context cost.** Loading the skill adds its instructions to context. The exact cost and retention depend on the host and model.
+- **Live activation unverified.** Installer checks cover the files on disk. Native discovery, invocation, and suppression of automatic activation have not been verified.
 
 ## Repository layout
 
